@@ -225,7 +225,9 @@ def public_state(player_id=None):
     game = current_map()
     key = answer_key()
     answers_for_step = STATE["answers"].get(key, {})
-    player_answer = answers_for_step.get(player_id) if player_id else None
+    valid_player = bool(player_id and player_id in STATE["players"])
+    invalid_player = bool(player_id and not valid_player)
+    player_answer = answers_for_step.get(player_id) if valid_player else None
     all_answered = len(STATE["players"]) > 0 and len(answers_for_step) >= len(STATE["players"])
     is_last_step = STATE["step_index"] >= len(game["steps"]) - 2
     processed_nodes = game["steps"][:STATE["step_index"] + 1]
@@ -246,8 +248,9 @@ def public_state(player_id=None):
         "playersCount": len(STATE["players"]),
         "answeredCount": len(answers_for_step),
         "allAnswered": all_answered,
-        "player": STATE["players"].get(player_id) if player_id else None,
+        "player": STATE["players"].get(player_id) if valid_player else None,
         "playerAnswer": player_answer,
+        "invalidPlayer": invalid_player,
         "ranking": ranking(),
         "stats": answer_stats(),
         "ips": local_ips(),
@@ -281,14 +284,18 @@ def api_reset():
 @app.route("/api/join", methods=["POST"])
 def api_join():
     data = request.get_json(force=True)
-    name = (data.get("name") or "Jogador").strip()[:24]
+    name = (data.get("name") or "").strip()[:24]
+    if not name:
+        return jsonify({"ok": False, "error": "Informe seu nome de jogador."}), 400
     code = str(data.get("code") or "").strip()
     avatar = str(data.get("avatar") or "anjinho").strip()
     item = "none"
     valid_avatars = {a["id"] for a in AVATARS}
     if avatar not in valid_avatars:
         avatar = "anjinho"
-    if code != STATE["code"]:
+    # Em rede local, o código da sala é opcional.
+    # Se o jogador informar um código, ele precisa bater com a sala atual.
+    if code and code != STATE["code"]:
         return jsonify({"ok": False, "error": "Código da sala inválido."}), 400
     player_id = str(random.randint(100000, 999999))
     while player_id in STATE["players"]:

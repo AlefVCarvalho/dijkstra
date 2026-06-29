@@ -126,3 +126,11 @@ Não há chaves privadas, banco externo ou arquivos `.env` obrigatórios neste p
 ## Observação
 
 Este projeto foi feito para uso educacional em seminários e aulas sobre o algoritmo de Dijkstra.
+
+
+## Correção de pareamento de jogadores
+
+- O jogador sempre deve entrar pela tela inicial, informando nome e escolhendo um perfil/avatar.
+- O código da sala é opcional no modo local; caso seja informado, precisa ser igual ao código exibido pelo apresentador.
+- Ao clicar em **Reiniciar sala**, todos os jogadores antigos são invalidados e voltam automaticamente para a tela de entrada.
+- Se aparecer “jogador não encontrado”, limpe o cache/localStorage ou use esta versão corrigida, que já faz essa limpeza automaticamente.

@@ -16,8 +16,8 @@
   </div>
   <label>Seu nome</label>
   <input id="name" class="input" placeholder="Ex.: Luiz">
-  <label>Código da sala</label>
-  <input id="code" class="input" placeholder="Ex.: 1234">
+  <label>Código da sala <span class="muted">(opcional)</span></label>
+  <input id="code" class="input" placeholder="Pode deixar em branco">
   <label>Escolha seu perfil</label>
   <div class="avatar-picker">
     {% for avatar in avatars %}
@@ -79,10 +79,20 @@ function selectAvatar(id){
 
 // Garante que o avatar salvo fique marcado visualmente ao abrir a tela.
 document.addEventListener('DOMContentLoaded', () => selectAvatar(selectedAvatar));
-async function joinGame(){try{const name=document.getElementById('name').value.trim(); const code=document.getElementById('code').value.trim(); const res=await api('/api/join',{name,code,avatar:selectedAvatar}); playerId=res.playerId; localStorage.setItem('dr_player_id',playerId); document.getElementById('join').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); render(res.state);}catch(e){document.getElementById('joinError').textContent=e.message}}
-async function poll(){if(!playerId) return; try{const s=await api('/api/state?player_id='+playerId); document.getElementById('join').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); render(s);}catch(e){}}
+
+function returnToJoin(message='') {
+  playerId = null;
+  selectedNode = null;
+  lastState = null;
+  localStorage.removeItem('dr_player_id');
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('join').classList.remove('hidden');
+  document.getElementById('joinError').textContent = message;
+}
+async function joinGame(){try{const name=document.getElementById('name').value.trim(); if(!name){document.getElementById('joinError').textContent='Informe seu nome de jogador.'; return;} const code=document.getElementById('code').value.trim(); const res=await api('/api/join',{name,code,avatar:selectedAvatar}); playerId=res.playerId; localStorage.setItem('dr_player_id',playerId); document.getElementById('join').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); render(res.state);}catch(e){document.getElementById('joinError').textContent=e.message}}
+async function poll(){if(!playerId) return; try{const s=await api('/api/state?player_id='+playerId); if(s.invalidPlayer){returnToJoin('A sala foi reiniciada. Entre novamente com nome e perfil.'); return;} document.getElementById('join').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); render(s);}catch(e){returnToJoin('Conexão reiniciada. Entre novamente na sala.');}}
 setInterval(poll,900); if(playerId) poll();
-function render(s){lastState=s; document.getElementById('roomCode').textContent=s.code; document.getElementById('myScore').textContent=s.player?s.player.score:0; document.getElementById('statusText').textContent=labelStatus(s.status); if(s.status==='ranking'||s.status==='finished'){renderRankingScreen(s);return} document.getElementById('rankingScreen').classList.add('hidden'); document.getElementById('gameScreen').classList.remove('hidden'); renderGame(s);}
+function render(s){if(s.invalidPlayer){returnToJoin('A sala foi reiniciada. Entre novamente com nome e perfil.'); return;} lastState=s; document.getElementById('roomCode').textContent=s.code; document.getElementById('myScore').textContent=s.player?s.player.score:0; document.getElementById('statusText').textContent=labelStatus(s.status); if(s.status==='ranking'||s.status==='finished'){renderRankingScreen(s);return} document.getElementById('rankingScreen').classList.add('hidden'); document.getElementById('gameScreen').classList.remove('hidden'); renderGame(s);}
 function labelStatus(st){return {lobby:'Aguardando',answer:'Responder',reveal:'Resposta',complete:'Caminho final',ranking:'Ranking',finished:'Fim'}[st]||st}
 
 function normalizeEdgeKey(a,b){return [a,b].sort().join('|')}
