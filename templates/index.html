@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Dijkstra Race - Jogador</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="grid-bg"></div>
+<div id="join" class="join-card">
+  <div class="brand" style="margin-bottom:24px">
+    <div class="logo"><img src="/static/app-icon.png" alt="Dijkstra Race"></div>
+    <div><h1 style="font-size:34px">Dijkstra Race</h1><p>Entre na sala local do apresentador</p></div>
+  </div>
+  <label>Seu nome</label>
+  <input id="name" class="input" placeholder="Ex.: Luiz">
+  <label>Código da sala</label>
+  <input id="code" class="input" placeholder="Ex.: 1234">
+  <label>Escolha seu perfil</label>
+  <div class="avatar-picker">
+    {% for avatar in avatars %}
+    <button type="button" class="avatar-option {% if loop.first %}selected{% endif %}" data-avatar="{{ avatar.id }}" onclick="selectAvatar('{{ avatar.id }}')">
+      <img src="{{ avatar.src }}" alt="{{ avatar.name }}">
+      <span>{{ avatar.name }}</span>
+    </button>
+    {% endfor %}
+  </div>
+  <button class="btn primary" onclick="joinGame()">Entrar na corrida</button>
+  <p id="joinError" class="muted"></p>
+</div>
+
+<div id="app" class="container hidden">
+  <div class="top">
+    <div class="brand">
+      <div class="logo"><img src="/static/app-icon.png" alt="Dijkstra Race"></div>
+      <div><h1>Dijkstra Race</h1><p>Jogador · escolha diretamente no grafo</p></div>
+    </div>
+    <div class="pills"><div class="pill">Sala <b id="roomCode">-</b></div><div class="pill">Pontos <b id="myScore">0</b></div><div class="pill">Status <b id="statusText">-</b></div></div>
+  </div>
+  <div id="rankingScreen" class="panel hidden"></div>
+  <div id="gameScreen" class="layout">
+    <div class="panel">
+      <div class="panel-head">
+        <div><h2 id="mapTitle">Mapa</h2><p id="mapSub" class="muted"></p><div class="progress"><span id="progressBar" style="width:0%"></span></div></div>
+        <div class="answer-badge" id="phaseBadge">Aguardando</div>
+      </div>
+      <div class="graph-wrap"><div class="graph-card"><svg id="graph" viewBox="0 0 1000 620"></svg></div></div>
+    </div>
+    <div class="side">
+      <div class="panel panel-pad">
+        <h3>Sua jogada</h3>
+        <div id="instruction" class="answer-line">Aguarde o apresentador iniciar.</div>
+        <div id="selectedBox" class="notice hidden"></div>
+        <div class="controls">
+          <button id="confirmBtn" class="btn" onclick="submitAnswer()" disabled><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span>Confirmar nó escolhido</span></button>
+        </div>
+      </div>
+      <div class="panel panel-pad">
+        <h3>Ranking parcial</h3>
+        <div id="rankingMini"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+let playerId = localStorage.getItem('dr_player_id') || null;
+let selectedNode = null;
+let lastState = null;
+let selectedAvatar = localStorage.getItem('dr_avatar') || 'anjinho';
+const colors = ['#38dff2','#ff3df2','#ffd84a','#4ee0a0','#a78bfa','#ff8a1f'];
+async function api(path, body){const r=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}); const j=await r.json(); if(!r.ok) throw new Error(j.error||'Erro'); return j;}
+function selectAvatar(id){
+  selectedAvatar=id;
+  localStorage.setItem('dr_avatar', id);
+  document.querySelectorAll('.avatar-option').forEach(b=>b.classList.toggle('selected', b.dataset.avatar===id));
+}
+
+// Garante que o avatar salvo fique marcado visualmente ao abrir a tela.
+document.addEventListener('DOMContentLoaded', () => selectAvatar(selectedAvatar));
+async function joinGame(){try{const name=document.getElementById('name').value.trim(); const code=document.getElementById('code').value.trim(); const res=await api('/api/join',{name,code,avatar:selectedAvatar}); playerId=res.playerId; localStorage.setItem('dr_player_id',playerId); document.getElementById('join').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); render(res.state);}catch(e){document.getElementById('joinError').textContent=e.message}}
+async function poll(){if(!playerId) return; try{const s=await api('/api/state?player_id='+playerId); document.getElementById('join').classList.add('hidden'); document.getElementById('app').classList.remove('hidden'); render(s);}catch(e){}}
+setInterval(poll,900); if(playerId) poll();
+function render(s){lastState=s; document.getElementById('roomCode').textContent=s.code; document.getElementById('myScore').textContent=s.player?s.player.score:0; document.getElementById('statusText').textContent=labelStatus(s.status); if(s.status==='ranking'||s.status==='finished'){renderRankingScreen(s);return} document.getElementById('rankingScreen').classList.add('hidden'); document.getElementById('gameScreen').classList.remove('hidden'); renderGame(s);}
+function labelStatus(st){return {lobby:'Aguardando',answer:'Responder',reveal:'Resposta',complete:'Caminho final',ranking:'Ranking',finished:'Fim'}[st]||st}
+
+function normalizeEdgeKey(a,b){return [a,b].sort().join('|')}
+function getCandidateNodes(s){return new Set(s.candidateNodes||[])}
+function getProcessedEdgeSet(s){const out=new Set(); const arr=s.processedNodes||[]; for(let i=0;i<arr.length-1;i++){out.add(normalizeEdgeKey(arr[i],arr[i+1]))} return out}
+function getRevealEdgeKey(s){return s.expected ? normalizeEdgeKey(s.currentNode, s.expected) : null}
+function getEdgeVisual(s,a,b,finalMode=false){const key=normalizeEdgeKey(a,b); const processed=getProcessedEdgeSet(s); const candidates=getCandidateNodes(s); const revealKey=getRevealEdgeKey(s); const isCandidate=(a===s.currentNode&&candidates.has(b))||(b===s.currentNode&&candidates.has(a)); if(finalMode&&edgeInPath(a,b,s.map.solution||s.map.steps)) return {line:'edge final', weight:'visited', showWeight:true, mode:'final'}; if(s.status==='reveal' && key===revealKey) return {line:'edge reveal', weight:'reveal', showWeight:true, mode:'reveal'}; if(processed.has(key)) return {line:'edge visited', weight:'visited', showWeight:true, mode:'processed'}; if(isCandidate) return {line:'edge candidate', weight:'candidate', showWeight:true, mode:'candidate'}; return {line:'edge', weight:'', showWeight:false, mode:'hidden'};}
+function directedArrival(s,a,b,mode,finalMode=false){const arr=finalMode?(s.map.solution||s.map.steps):(s.processedNodes||[]); if(mode==='candidate') return a===s.currentNode?b:a; if(mode==='reveal') return s.expected; for(let i=0;i<arr.length-1;i++){if(arr[i]===a&&arr[i+1]===b)return b; if(arr[i]===b&&arr[i+1]===a)return a;} return b;}
+function edgeWeightPoint(s,a,b,na,nb,offset,mode,finalMode=false){const arrival=directedArrival(s,a,b,mode,finalMode); const ax=arrival===a?na.x:nb.x, ay=arrival===a?na.y:nb.y; const sx=arrival===a?nb.x:na.x, sy=arrival===a?nb.y:na.y; const t=.72; return {x:sx+(ax-sx)*t+(offset?.dx||0)*.45, y:sy+(ay-sy)*t+(offset?.dy||0)*.45};}
+function renderGame(s){
+  document.getElementById('mapTitle').textContent=s.map.title;
+  document.getElementById('mapSub').textContent=s.map.subtitle + (s.map.difficulty ? ` · ${s.map.difficulty}` : '');
+  document.getElementById('progressBar').style.width=Math.max(0,Math.min(100,s.progressPercent||0))+'%';
+  document.getElementById('phaseBadge').textContent=labelStatus(s.status);
+  const confirmed=!!s.playerAnswer;
+  if(s.status==='lobby'){document.getElementById('instruction').textContent='Aguarde o apresentador iniciar o jogo.';}
+  else if(s.status==='answer'&&!confirmed){document.getElementById('instruction').textContent=`Nó atual: ${s.currentNode}. Escolha um dos nós conectados destacados no mapa.`;}
+  else if(s.status==='answer'&&confirmed){document.getElementById('instruction').textContent='Resposta registrada. Aguarde os demais jogadores.';}
+  else if(s.status==='reveal'){document.getElementById('instruction').textContent=`Resposta da rodada: ${s.expected}. Aguarde a próxima rodada.`;}
+  else if(s.status==='complete'){document.getElementById('instruction').textContent=`Destino alcançado. Caminho completo: ${s.map.solution.join(' → ')}. Aguarde o ranking.`;}
+  const box=document.getElementById('selectedBox');
+  if(confirmed){
+    const bonus=s.playerAnswer.speedBonus?` · bônus +${s.playerAnswer.speedBonus}`:'';
+    box.className=s.playerAnswer.correct?'notice ok':'notice bad';
+    box.textContent=`Sua resposta foi registrada: ${s.playerAnswer.node}${bonus}`;
+  } else if(selectedNode&&s.status==='answer'){box.className='notice'; box.textContent=`Selecionado: ${selectedNode}. Confirme para salvar.`;}
+  else {box.className='notice hidden';}
+  document.getElementById('confirmBtn').disabled=!(s.status==='answer'&&selectedNode&&!confirmed);
+  renderGraph(s,s.status==='complete');
+  renderMiniRanking(s.ranking);
+}
+
+function renderGraph(s,finalMode){
+  const svg=document.getElementById('graph');svg.innerHTML='';
+  const map=s.map; const solution=map.solution||map.steps; const current=s.currentNode;
+  const selected=s.playerAnswer?s.playerAnswer.node:selectedNode; const processed=s.processedNodes||[]; const candidates=getCandidateNodes(s);
+  for(const e of map.edges){
+    const [a,b,w]=e, na=map.nodes[a], nb=map.nodes[b];
+    const offset=e[3]||{};
+    const isFinal=finalMode&&edgeInPath(a,b,solution);
+    const meta=getEdgeVisual(s,a,b,finalMode);
+    line(svg,na.x,na.y,nb.x,nb.y,meta.line);
+    if(meta.showWeight){
+      const pt=edgeWeightPoint(s,a,b,na,nb,offset,meta.mode,finalMode); weight(svg,pt.x,pt.y,w,meta.weight);
+    }
+  }
+  for(const [id,n] of Object.entries(map.nodes)){
+    const classes=['node'];
+    if(processed.includes(id)) classes.push('processed'); else classes.push('open');
+    if(candidates.has(id) && s.status!=='ranking') classes.push('candidate');
+    if(id===map.start) classes.push('start');
+    if(id===map.target) classes.push('target');
+    if(id===current && s.status!=='ranking') classes.push('current');
+    if(s.status==='reveal'&&id===s.expected) classes.push('correct');
+    if(selected===id&&s.status==='answer'&&!s.playerAnswer) classes.push('selected');
+    const clickable=s.status==='answer'&&!s.playerAnswer&&candidates.has(id);
+    node(svg,id,n,classes.join(' '),clickable);
+  }
+}
+function tx(x){return x*10} function ty(y){return y*6.2}
+function line(svg,x1,y1,x2,y2,cls){const l=document.createElementNS('http://www.w3.org/2000/svg','line'); l.setAttribute('x1',tx(x1));l.setAttribute('y1',ty(y1));l.setAttribute('x2',tx(x2));l.setAttribute('y2',ty(y2));l.setAttribute('class',cls);svg.appendChild(l)}
+function weight(svg,x,y,w,kind=''){const g=document.createElementNS('http://www.w3.org/2000/svg','g'); const c=document.createElementNS('http://www.w3.org/2000/svg','circle'); c.setAttribute('cx',tx(x));c.setAttribute('cy',ty(y));c.setAttribute('r',20);c.setAttribute('class',`weight-bg ${kind}`.trim()); const t=document.createElementNS('http://www.w3.org/2000/svg','text');t.setAttribute('x',tx(x));t.setAttribute('y',ty(y)+6);t.setAttribute('text-anchor','middle');t.setAttribute('class',`weight ${kind}`.trim());t.textContent=w;g.append(c,t);svg.appendChild(g)}
+function node(svg,id,n,cls,clickable){const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('class',cls); if(clickable) g.onclick=()=>{selectedNode=id; render(lastState)}; const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('cx',tx(n.x));c.setAttribute('cy',ty(n.y));c.setAttribute('r',42); const l=document.createElementNS('http://www.w3.org/2000/svg','text');l.setAttribute('x',tx(n.x));l.setAttribute('y',ty(n.y)+2);l.setAttribute('class','letter');l.textContent=id; const lab=document.createElementNS('http://www.w3.org/2000/svg','text');lab.setAttribute('x',tx(n.x));lab.setAttribute('y',ty(n.y)+68);lab.setAttribute('class','label');lab.textContent=n.label; g.append(c,l,lab);svg.appendChild(g)}
+function edgeInPath(a,b,path){for(let i=0;i<path.length-1;i++){if((path[i]===a&&path[i+1]===b)||(path[i]===b&&path[i+1]===a))return true}return false}
+async function submitAnswer(){if(!selectedNode||!lastState)return; try{const res=await api('/api/submit',{playerId:playerId,node:selectedNode,mapIndex:lastState.mapIndex,stepIndex:lastState.stepIndex}); selectedNode=null; render(res.state);}catch(e){alert(e.message);}}
+function renderMiniRanking(rank){document.getElementById('rankingMini').innerHTML=rank.slice(0,5).map((p,i)=>`<div class="rank-row"><div class="rank-pos">${i+1}</div><div class="rank-player"><div class="avatar-stack"><img class="rank-avatar" src="${p.avatarSrc||'/static/app-icon.png'}" alt="Avatar">${p.itemSrc?`<img class="rank-item" src="${p.itemSrc}" alt="Item">`:''}</div><div><b>${escapeHtml(p.name)}</b><div class="muted">${p.correct} acertos · ${p.wrong} erros · bônus ${p.speedBonus||0}</div></div></div><div class="rank-score">${p.score}</div></div>`).join('')||'<p class="muted">Nenhum jogador ainda.</p>'}
+function renderRankingScreen(s){document.getElementById('gameScreen').classList.add('hidden'); const el=document.getElementById('rankingScreen');el.classList.remove('hidden'); const title=s.status==='finished'?'Ranking final':'Ranking da rodada'; el.innerHTML=`<div class="big-center"><div><h2>${title}</h2><p class="muted">${s.map.title}</p><div class="ranking">${s.ranking.map((p,i)=>`<div class="rank-row"><div class="rank-pos">${i+1}</div><div class="rank-player"><div class="avatar-stack"><img class="rank-avatar" src="${p.avatarSrc||'/static/app-icon.png'}" alt="Avatar">${p.itemSrc?`<img class="rank-item" src="${p.itemSrc}" alt="Item">`:''}</div><div><b>${escapeHtml(p.name)}</b><div class="muted">${p.correct} acertos · ${p.wrong} erros · bônus ${p.speedBonus||0}</div></div></div><div class="rank-score">${p.score}</div></div>`).join('')}</div></div></div>`;}
+function escapeHtml(v){return String(v).replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
+</script>
+</body>
+</html>
