@@ -1,12 +1,10 @@
 # Dijkstra Race
 
-Jogo local/offline para apresentação do algoritmo de Dijkstra. O apresentador controla as rodadas e os jogadores acessam pelo navegador, escolhendo diretamente no grafo o próximo nó a ser percorrido.
-
 O projeto foi pensado para uso em sala de aula, laboratório ou seminário, funcionando em rede local por cabo ou Wi-Fi.
 
 ## Funcionalidades
 
-- 100% local/offline, sem Supabase, Vercel ou banco externo.
+- 100% local/offline.
 - Servidor em Python com Flask.
 - Tela do apresentador em `/host`.
 - Tela dos jogadores em `/`.
@@ -57,12 +55,6 @@ Tela dos jogadores:
 http://IP-DO-COMPUTADOR:5000/
 ```
 
-Exemplo:
-
-```text
-http://192.168.0.20:5000/
-```
-
 ## Como usar em sala
 
 1. Conecte o computador do apresentador e os computadores/celulares dos jogadores na mesma rede local.
@@ -106,19 +98,6 @@ dijkstra-race/
 └── templates/
     ├── host.html
     └── index.html
-```
-
-## Publicação no GitHub
-
-Para subir como repositório público:
-
-```bash
-git init
-git add .
-git commit -m "Versao inicial do Dijkstra Race"
-git branch -M main
-git remote add origin https://github.com/SEU-USUARIO/dijkstra-race.git
-git push -u origin main
 ```
 
 Não há chaves privadas, banco externo ou arquivos `.env` obrigatórios neste projeto.
